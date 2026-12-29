@@ -1,0 +1,32 @@
+apiVersion: device-connector/v1alpha1
+kind: DeviceConnectorManifest
+metadata:
+  name: dahua-dss
+  displayName: "大华 DSS 视频通道接入（开源参考实验版）"
+  connectorKey: dahua-dss
+  version: "0.1.0"
+spec:
+  image: ghcr.io/thingspanel/thingspanel-device-connector-dahua-dss@sha256:125307fabb53d46ad5891ec9073de8b7942f1556cdcaef7769dd7a32ea502973
+  httpPort: 9001
+  healthCheckPath: /health
+  mqttTopicPrefix: "devices/"
+  deviceTypeSupport: direct
+  httpCallbacksEnabled: true
+  additionalInfo:
+    integration_kind: service_access
+    deployment_mode: manual_docker
+    required_persistent_state_path: /var/lib/dahua-dss
+    automatic_agent_installation: unverified_no_volume_support
+    api_profile: oss-v8.7-experimental
+    real_dss_hardware_acceptance: unverified
+    real_dss_video_alarm_subscription: unavailable
+    image_source_commit: f44f7b28266780cf5cf5908d6291d73c13823ae6
+  envVars:
+    DSS_STATE_DIR: "/var/lib/dahua-dss"
+    DSS_POLL_INTERVAL: "10s"
+    DSS_ENABLE_LAB: "0"
+  resources:
+    cpuRequest: "100m"
+    cpuLimit: "500m"
+    memoryRequest: "64Mi"
+    memoryLimit: "128Mi"
