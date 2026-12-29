@@ -35,14 +35,15 @@ func (c *Core) ConsumeAlarms(ctx context.Context, accessID string, d *Dedup, sen
 			return ctx.Err()
 		}
 		c.mu.RLock()
-		defer c.mu.RUnlock()
 		for _, b := range c.bindings {
 			if b.Config == cfg && b.ChannelID == a.ChannelID {
+				c.mu.RUnlock()
 				scope := marshal([]string{cfg.AccessID, cfg.BaseURL})
 				_, e := d.Deliver(scope, a, time.Now(), func(k string) error { return send(b, a, k) })
 				return e
 			}
 		}
+		c.mu.RUnlock()
 		return ErrUnbound // never acknowledge an event for another tenant or an unbound channel
 	})
 }

@@ -12,14 +12,16 @@ type handler struct {
 	core      *Core
 	reconcile chan struct{}
 	// Must resolve an authenticated platform access-point identity, never a voucher claim.
-	resolveScope func(context.Context, sdk.DeviceListRequest) (string, error)
+	resolveScope  func(context.Context, sdk.DeviceListRequest) (string, error)
+	afterSnapshot func(context.Context)
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
 	return &handler{info: info, core: newCore(blockedProvider), reconcile: make(chan struct{}, 1), resolveScope: func(context.Context, sdk.DeviceListRequest) (string, error) { return "", ErrEvidenceMissing }}
 }
 func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
-	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "大华 DSS（接口资料待核实，尚不可连接）", "description": "需要对应 DSS 完整版本、官方 API Guide 和 API 许可；当前不会连接真实 DSS。", "properties": map[string]any{"base_url": map[string]any{"type": "string", "title": "DSS HTTPS 地址"}, "dss_product": map[string]any{"type": "string", "title": "DSS 产品名称"}, "dss_version": map[string]any{"type": "string", "title": "完整版本与 build"}}, "required": []string{"base_url", "dss_product", "dss_version"}}}, nil
+	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "大华 DSS 实验接入（开源接口参考，未真机验收）", "properties": map[string]any{
+		"base_url": map[string]any{"type": "string", "title": "DSS HTTPS地址"}, "dss_product": map[string]any{"type": "string", "title": "产品名称"}, "dss_version": map[string]any{"type": "string", "title": "完整版本/build"}, "api_profile": map[string]any{"type": "string", "enum": []string{ossProfile}, "default": ossProfile, "title": "实验接口配置"}, "username": map[string]any{"type": "string", "title": "账号"}, "password": map[string]any{"type": "string", "title": "口令", "inputType": "password"}, "preview_mode": map[string]any{"type": "string", "enum": []string{"rtsp", "hls"}, "default": "rtsp"}, "event_mode": map[string]any{"type": "string", "enum": []string{"disabled", "lab-poll"}, "default": "disabled", "description": "lab-poll仅适用于离线模拟，不是DSS事件接口"}}, "required": []string{"base_url", "dss_product", "dss_version", "api_profile", "username", "password"}}}, nil
 }
 func (h *handler) FormConfigFor(ctx context.Context, r sdk.FormConfigRequest) (sdk.FormConfig, error) {
 	if r.FormType == "CFG" {

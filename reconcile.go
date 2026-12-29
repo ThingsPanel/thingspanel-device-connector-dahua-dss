@@ -19,6 +19,9 @@ func startReconciliation(ctx context.Context, p *sdk.PlatformClient, h *handler)
 		if e := reconcileOnce(ctx, p, h); e != nil {
 			if sdk.IsAuthFailure(e) {
 				_ = h.core.Replace(nil)
+				if h.afterSnapshot != nil {
+					h.afterSnapshot(ctx)
+				}
 				slog.Error("managed identity rejected; bindings cleared")
 				return
 			}
@@ -52,6 +55,10 @@ func reconcileOnce(ctx context.Context, p *sdk.PlatformClient, h *handler) error
 			return errors.New("invalid access-point identity or voucher")
 		}
 		devices, ok := a["devices"].([]any)
+		if a["devices"] == nil {
+			devices = []any{}
+			ok = true
+		}
 		if !ok {
 			return errors.New("invalid devices snapshot")
 		}
@@ -71,5 +78,11 @@ func reconcileOnce(ctx context.Context, p *sdk.PlatformClient, h *handler) error
 			bindings = append(bindings, b)
 		}
 	}
-	return h.core.Replace(bindings)
+	if e = h.core.Replace(bindings); e != nil {
+		return e
+	}
+	if h.afterSnapshot != nil {
+		h.afterSnapshot(ctx)
+	}
+	return nil
 }

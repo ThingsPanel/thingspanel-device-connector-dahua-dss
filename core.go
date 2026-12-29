@@ -17,10 +17,13 @@ var ErrEvidenceMissing = errors.New("DSS_API_EVIDENCE_REQUIRED: exact DSS build,
 var ErrUnbound = errors.New("channel is not bound")
 
 // All types below are OUR normalized internal model, not Dahua wire fields.
-type Config struct{ BaseURL, Product, Version, AccessID string }
+type Config struct {
+	BaseURL, Product, Version, AccessID                 string
+	Profile, Username, Password, PreviewMode, EventMode string
+}
 
 func configFrom(m map[string]any) (Config, error) {
-	c := Config{value(m, "base_url"), value(m, "dss_product"), value(m, "dss_version"), value(m, "access_point_id")}
+	c := Config{BaseURL: value(m, "base_url"), Product: value(m, "dss_product"), Version: value(m, "dss_version"), AccessID: value(m, "access_point_id"), Profile: value(m, "api_profile"), Username: value(m, "username"), Password: passwordValue(m), PreviewMode: value(m, "preview_mode"), EventMode: value(m, "event_mode")}
 	u, e := url.Parse(c.BaseURL)
 	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return c, errors.New("base_url must be an HTTPS origin without credentials, path, query or fragment")
@@ -28,6 +31,21 @@ func configFrom(m map[string]any) (Config, error) {
 	c.BaseURL = strings.TrimRight(c.BaseURL, "/")
 	if c.Product == "" || c.Version == "" {
 		return c, errors.New("exact dss_product and dss_version are required; no supported version is certified yet")
+	}
+	if c.Profile != "" && c.Profile != ossProfile {
+		return c, errors.New("unsupported DSS experimental profile")
+	}
+	if c.PreviewMode == "" {
+		c.PreviewMode = "rtsp"
+	}
+	if c.PreviewMode != "hls" && c.PreviewMode != "rtsp" {
+		return c, errors.New("invalid preview mode")
+	}
+	if c.EventMode == "" {
+		c.EventMode = "disabled"
+	}
+	if c.EventMode != "disabled" && c.EventMode != "lab-poll" {
+		return c, errors.New("invalid event mode")
 	}
 	return c, nil
 }
@@ -139,9 +157,12 @@ type Core struct {
 	mu       sync.RWMutex
 	bindings map[string]Binding
 	factory  Factory
+	changed  chan struct{}
 }
 
-func newCore(f Factory) *Core { return &Core{bindings: map[string]Binding{}, factory: f} }
+func newCore(f Factory) *Core {
+	return &Core{bindings: map[string]Binding{}, factory: f, changed: make(chan struct{})}
+}
 func validateBindings(all []Binding) (map[string]Binding, error) {
 	next := map[string]Binding{}
 	seen := map[string]bool{}
@@ -168,7 +189,20 @@ func (c *Core) Replace(all []Binding) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.bindings = next
+	same := len(c.bindings) == len(next)
+	if same {
+		for id, b := range next {
+			if c.bindings[id] != b {
+				same = false
+				break
+			}
+		}
+	}
+	if !same {
+		c.bindings = next
+		close(c.changed)
+		c.changed = make(chan struct{})
+	}
 	return nil
 }
 func (c *Core) Snapshot() []Binding {
@@ -208,7 +242,7 @@ func (c *Core) Preview(ctx context.Context, deviceID string, now time.Time) (Pre
 		return Preview{}, errors.New("DSS preview unavailable")
 	}
 	u, e := url.Parse(v.URL)
-	if e != nil || u.Host == "" || !v.ExpiresAt.After(now) {
+	if e != nil || u.Host == "" || (!v.ExpiresAt.IsZero() && !v.ExpiresAt.After(now)) {
 		return Preview{}, errors.New("invalid or expired DSS preview")
 	}
 	switch u.Scheme {
@@ -247,3 +281,18 @@ func parseMap(v any) map[string]any {
 	}
 	return m
 }
+
+// Snapshot and its notification epoch are read under one lock to prevent a
+// missed binding update between snapshot read and the supervisor wait.
+func (c *Core) subscriptionSnapshot() ([]Binding, <-chan struct{}) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make([]Binding, 0, len(c.bindings))
+	for _, b := range c.bindings {
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].DeviceID < out[j].DeviceID })
+	return out, c.changed
+}
+
+func passwordValue(m map[string]any) string { s, _ := m["password"].(string); return s }
